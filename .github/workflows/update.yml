@@ -4,8 +4,6 @@ on:
     - cron: "0 */6 * * *"
   workflow_dispatch:
 
-# Fork test only: run the openEuler update against the upstream vuln-list
-# and report what changed, without pushing anything.
 jobs:
   update:
     name: Update repo vuln-list
@@ -25,42 +23,29 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Check out upstream vuln-list (openeuler only)
+      - name: Check out vuln-list repo
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          repository: aquasecurity/vuln-list
+          repository: ${{ github.repository_owner }}/${{ env.VULN_LIST_DIR }}
           path: ${{ env.VULN_LIST_DIR }}
           sparse-checkout: openeuler
-          persist-credentials: false
+          persist-credentials: false # update-source action mints a fresh token per push
+
+      - name: Setup github user email and name
+        run: |
+          git config --global user.email "action@github.com"
+          git config --global user.name "GitHub Action"
 
       - name: Compile vuln-list-update
         run: go build -o vuln-list-update .
 
-      - name: openEuler CVE
-        run: ./vuln-list-update -vuln-list-dir "$VULN_LIST_DIR" -target openeuler
-
       - if: always()
-        name: Report changes
-        working-directory: ${{ env.VULN_LIST_DIR }}
-        run: |
-          git log -1 --format='Baseline: aquasecurity/vuln-list %h %cd'
-          git add -A openeuler
-          {
-            echo "## Changes against aquasecurity/vuln-list"
-            echo '```'
-            echo "Added:    $(git diff --cached --name-only --diff-filter=A | wc -l)"
-            echo "Modified: $(git diff --cached --name-only --diff-filter=M | wc -l)"
-            echo "Deleted:  $(git diff --cached --name-only --diff-filter=D | wc -l)"
-            echo '```'
-            echo "### Modified files"
-            echo '```'
-            git diff --cached --stat --diff-filter=M
-            echo '```'
-            echo "### Added files"
-            echo '```'
-            git diff --cached --name-only --diff-filter=A
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "::group::Full diff of modified files"
-          git diff --cached --diff-filter=M
-          echo "::endgroup::"
+        name: openEuler CVE
+        uses: ./.github/actions/update-source
+        with:
+          target: openeuler
+          client-id: ${{ secrets.SA_GH_VULN_LIST_UPDATE_GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SA_GH_VULN_LIST_UPDATE_GH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repository: ${{ env.VULN_LIST_DIR }}
+          commit-message: "openEuler CVE Data"
