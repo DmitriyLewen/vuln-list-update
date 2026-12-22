@@ -33,7 +33,7 @@ type csvEntry struct {
 const (
 	vexDir     = "csaf-vex"
 	retry      = 5
-	baseURL    = "https://security.access.redhat.com/data/csaf/v2/vex/"
+	baseURL    = "https://security.access.redhat.com/data/csaf/v2/vex-feed/"
 	timeBuffer = 6 * time.Hour // Buffer to handle delayed CSV updates
 
 	// maxFileSize keeps a saved file under GitHub's 100 MiB per-file limit, with headroom.
@@ -128,6 +128,7 @@ func (c *Config) extractArchive(archivePath string) error {
 	}
 	defer d.Close()
 
+	saved := 0
 	tr := tar.NewReader(d)
 	for {
 		hdr, err := tr.Next()
@@ -141,18 +142,25 @@ func (c *Config) extractArchive(archivePath string) error {
 			continue
 		}
 
+		fileName := filepath.Base(hdr.Name)
+		// The vex-feed archive also has changes.csv, deletions.csv and index.txt.
+		if filepath.Ext(fileName) != ".json" {
+			continue
+		}
+
 		advisory, err := c.loadAdvisory(tr)
 		if err != nil {
 			return xerrors.Errorf("failed to load advisory: %w", err)
 		}
 
-		fileName := filepath.Base(hdr.Name)
 		cveID := strings.TrimSuffix(fileName, filepath.Ext(fileName))
 		if err = c.saveAdvisory(cveID, advisory); err != nil {
 			return xerrors.Errorf("failed to save advisory: %w", err)
 		}
+		saved++
 	}
 
+	log.Printf("Saved %d files from the archive", saved)
 	return nil
 }
 
